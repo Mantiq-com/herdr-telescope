@@ -214,7 +214,7 @@ search_content() {
   # fzf cannot rank the lines of a regex, so they come in path and line order, which
   # stays the same from one keystroke to the next.
   if [ "${matching}" = regex ]; then
-    ranking=(env LC_ALL=C sort "--field-separator=${SEPARATOR}" --key=1,1 --key=2,2n)
+    ranking=(env LC_ALL=C sort "--field-separator=${SEPARATOR}" "--key=1,1" "--key=2,2n")
   fi
   enter_root "${root}"
   matching_lines \
