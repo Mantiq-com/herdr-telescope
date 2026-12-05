@@ -15,6 +15,7 @@ import { clipped, commandIsCurrent, hitRuns, languageOf, matchHits, parseResults
 
 const TYPING_DELAY = 40;
 const SELECTION_DELAY = 80;
+const DOUBLE_CLICK_MS = 500;
 const FILE_ROW = 28;
 const HIT_ROW = 46;
 const HIT_FONT = 12.5;
@@ -121,6 +122,7 @@ export default class Telescope extends View {
     this.recent = {};
     this.results = [];
     this.selected = 0;
+    this.lastClick = null;
     this.searched = null;
     this.searching = false;
     this.previewing = false;
@@ -237,6 +239,7 @@ export default class Telescope extends View {
   }
 
   queueSearch(cx) {
+    this.lastClick = null;
     this.searchTimer?.cancel();
     this.searchTimer = cx.timer.after(TYPING_DELAY, (cx) => this.search(cx));
   }
@@ -279,6 +282,7 @@ export default class Telescope extends View {
     this.results = results;
     this.error = error;
     this.selected = 0;
+    this.lastClick = null;
     this.scroll.scroll_to_item(0);
     this.selectionChanged(cx);
     cx.notify();
@@ -363,6 +367,7 @@ export default class Telescope extends View {
   }
 
   move(delta, cx) {
+    this.lastClick = null;
     const last = this.results.length - 1;
     const next = Math.max(0, Math.min(last, this.selected + delta));
     if (next === this.selected || last < 0) return;
@@ -373,6 +378,24 @@ export default class Telescope extends View {
     this.selected = index;
     this.scroll.scroll_to_item(index);
     this.selectionChanged(cx);
+  }
+
+  // Virtual list rows cannot register their own click handlers in herdr-app, and
+  // on_item_click delivers only the row's key, so a double click is two clicks on
+  // the same row within DOUBLE_CLICK_MS.
+  clickItem(key, cx) {
+    const index = this.results.findIndex((r) => r.key === key);
+    if (index < 0) return;
+    const now = Date.now();
+    if (this.lastClick?.key === key && now - this.lastClick.at <= DOUBLE_CLICK_MS) {
+      this.lastClick = null;
+      this.selected = index;
+      this.open(this.editor, cx);
+    } else {
+      this.lastClick = { key, at: now };
+      this.select(index, cx);
+    }
+    cx.notify();
   }
 
   // Scrolling moves the window of lines, because Editor has no way to scroll
@@ -395,6 +418,7 @@ export default class Telescope extends View {
   // The options below last until the dialog closes: a forgotten one would quietly
   // hide results from later searches.
   flip(option, cx) {
+    this.lastClick = null;
     this[option] = !this[option];
     this.search(cx);
     cx.notify();
@@ -402,6 +426,7 @@ export default class Telescope extends View {
 
   // Exact and regex exclude each other, because a regex has no exact form.
   setMatching(matching, cx) {
+    this.lastClick = null;
     this.matching = this.matching === matching ? "fuzzy" : matching;
     this.search(cx);
     cx.notify();
@@ -411,6 +436,7 @@ export default class Telescope extends View {
     if (mode === this.mode) return;
     this.mode = mode;
     this.results = [];
+    this.lastClick = null;
     this.saveState();
     this.search(cx);
     cx.notify();
@@ -419,6 +445,7 @@ export default class Telescope extends View {
   selectEditor(id, cx) {
     if (!this.editors.some((editor) => editor.id === id)) return;
     this.editor = id;
+    this.lastClick = null;
     this.saveState();
     this.input.focus();
     cx.notify();
@@ -429,6 +456,8 @@ export default class Telescope extends View {
     if (!editor) return;
     const result = this.results[this.selected];
     if (!result) return;
+    this.lastClick = null;
+    this.previewTimer?.cancel();
     const target = { path: this.absolute(result), line: result.line, column: result.column };
     const machine = this.machine;
     this.editor = id;
@@ -548,7 +577,7 @@ export default class Telescope extends View {
     const name = result.path.slice(slash + 1), folder = slash < 0 ? "" : result.path.slice(0, slash);
     const hits = pathHits(result.path, query, this.matchCase, this.matching);
     const recent = !query && !this.changed && this.recentPaths().includes(result.path);
-    return h_flex().h(FILE_ROW).px(12).gap(10).items_center().overflow_hidden()
+    return h_flex().h(FILE_ROW).px(12).gap(10).items_center().overflow_hidden().cursor_pointer()
       .when(index === this.selected, (el) => el.bg(t.selected))
       .child(h_flex().flex_none().items_center().children(hitRuns(name, hits.slice(slash + 1)).map((run) => this.span(run, t.foreground, t))))
       .child(h_flex().flex_1().min_w(0).items_center().text_size(11.5).overflow_hidden().children(hitRuns(folder, hits).map((run) => this.span(run, t.dim, t))))
@@ -558,7 +587,7 @@ export default class Telescope extends View {
   hitRow(result, index, query, t) {
     const line = result.text.trim();
     const { text, hits } = clipped(line, matchHits(line, query, true, this.matchCase, this.matching), columnsIn(this.listWidth - 24, HIT_FONT));
-    return v_flex().h(HIT_ROW).px(12).justify_center().gap(2).overflow_hidden()
+    return v_flex().h(HIT_ROW).px(12).justify_center().gap(2).overflow_hidden().cursor_pointer()
       .when(index === this.selected, (el) => el.bg(t.selected))
       .child(h_flex().items_center().overflow_hidden().font_family(codeFont()).text_size(HIT_FONT).children(hitRuns(text, hits).map((run) => this.span(run, t.foreground, t))))
       .child(div().text_size(11).text_color(t.dim).truncate().child(`${result.path}:${result.line}`));
@@ -617,11 +646,7 @@ export default class Telescope extends View {
       .child(v_virtual_list("telescope-results", this.results.length, row, (i) => this.results[i].key,
         (range) => this.results.slice(range.start, range.end).map((result, i) => draw(result, range.start + i, query, t)))
         .size_full().track_scroll(this.scroll)
-        .on_item_click((key, cx) => {
-          const index = this.results.findIndex((r) => r.key === key);
-          if (index >= 0) this.select(index, cx);
-          cx.notify();
-        }))
+        .on_item_click((key, cx) => this.clickItem(key, cx)))
       .child(Scrollbar.vertical("telescope-results").viewport_from_layout().absolute().inset_0());
   }
 

@@ -24,8 +24,8 @@ that matched.
   audio tags, archive listings, SQLite schemas, and a hex dump for the rest.
 - **Your editor.** Neovim, Vim, Emacs, Helix, Nano and Micro open in a new pane;
   Zed and VS Code open on this computer. Choose an editor in the radio group,
-  then press Enter to open. Only installed editors are offered, and your choice
-  is remembered.
+  then press Enter or double-click a result to open. Only installed editors are
+  offered, and your choice is remembered.
 - **Where a file lives.** Opening a file also shows it in the side panel of the
   [filetree](https://herdr.dev/mods/cybertron288/filetree) mod, with its folders
   open. A key and a button show it without opening it.
@@ -96,7 +96,7 @@ the key does nothing, and the dialog offers neither the key nor the button.
 |---|---|
 | `ctrl-g` | Switch between Files and Content |
 | up, down, `ctrl-p`, `ctrl-n`, page up, page down | Move the selection |
-| Enter | Open in the selected editor |
+| Enter or double-click | Open in the selected editor |
 | `ctrl-1` to `ctrl-6` | Open in Neovim, Zed, VS Code, Emacs, Helix or Nano |
 | `ctrl-7`, `ctrl-8` | Open in Vim or Micro |
 | `ctrl-r` | Show the selected file in the filetree panel without opening it, as the **Reveal** button does, when your layout has one |
@@ -108,9 +108,9 @@ the key does nothing, and the dialog offers neither the key nor the button.
 | `ctrl-t` | Include the files that `.gitignore` leaves out |
 | Esc | Close |
 
-The editor radio controls only change the selection; Enter opens the file.
-`ctrl-1` to `ctrl-8` open immediately in that editor and remember it as your
-selection.
+The editor radio controls only change the selection; Enter or double-clicking a
+result opens the file. `ctrl-1` to `ctrl-8` open immediately in that editor and
+remember it as your selection.
 
 Opening a file also shows it in the filetree panel, when your layout has one and the
 file is inside the terminal's folder. The side panel opens if it was closed, and

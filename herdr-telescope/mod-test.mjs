@@ -54,7 +54,9 @@ const ui = `
   export const RadioGroup = { new: (id) => element("RadioGroup").id(id) };
   export const InputState = { new: () => input };
   export const VirtualListScrollHandle = { new: () => ({ scroll_to_item() {} }) };
-  export const Input = {}, Editor = {}, EditorState = {}, TextView = {}, Scrollbar = {}, v_virtual_list = {};
+  export const Input = {}, Editor = {}, EditorState = {}, TextView = {};
+  export const Scrollbar = { vertical: (id) => element("Scrollbar").id(id) };
+  export const v_virtual_list = (id, count, size, getKey, draw) => element("v_virtual_list").id(id).count(count).size(size).getKey(getKey).draw(draw);
 `;
 const herdr = `
   export const nextCommand = () => globalThis.telescopeTest.nextCommand();
@@ -505,4 +507,142 @@ try {
   assert.throws(() => readFileSync(join(activityHome, "ran")), "a path must reach the shell as data");
 } finally {
   rmSync(activityHome, { recursive: true, force: true });
+}
+
+// Double clicking a result opens it like pressing Enter, in both Files and Content modes.
+{
+  const realNow = Date.now;
+  let now = 10000;
+  Date.now = () => now;
+  try {
+    let previewCancelled = 0;
+    const clickCx = {
+      ...openCx,
+      timer: { after: () => ({ cancel: () => { previewCancelled++; } }) },
+    };
+    const makeClickable = (options) => Object.assign(opener({
+      mode: "files",
+      editor: "nvim",
+      lastClick: null,
+      scroll: { scroll_to_item() {} },
+      input: { value: () => "", focus() {} },
+      search() {},
+      results: [
+        { key: "src/a.rs", path: "src/a.rs", line: 0, column: 0, text: "" },
+        { key: "src/b.rs", path: "src/b.rs", line: 0, column: 0, text: "" },
+      ],
+    }), options);
+    const listOf = (v) => descendants(v.resultsPane({})).find((node) => node.type === "v_virtual_list");
+    const click = (v, key) => listOf(v).properties.on_item_click[0](key, clickCx);
+
+    // Rows draw cleanly with a pointer cursor in both modes.
+    for (const [mode, row] of [["files", { key: "src/a.rs", path: "src/a.rs", line: 0, column: 0, text: "" }],
+      ["grep", { key: "src/b.rs:12:5", path: "src/b.rs", line: 12, column: 5, text: "let x = 1;" }]]) {
+      const sample = makeClickable({ mode, results: [row], listWidth: 400 });
+      const drawn = listOf(sample).properties.draw[0]({ start: 0, end: 1 });
+      assert.equal(drawn.length, 1);
+      assert.ok("cursor_pointer" in drawn[0].properties);
+    }
+
+    // Single click on already-selected row 0 does not open; a slow second click does not either.
+    const slow = makeClickable();
+    log.length = 0;
+    click(slow, "src/a.rs");
+    assert.deepEqual(log, []);
+    assert.equal(slow.selected, 0);
+    now += 501;
+    click(slow, "src/a.rs");
+    assert.deepEqual(log, [], "clicks past the double-click window must not open");
+
+    // Double click within 500 ms opens the file, cancels the pending preview, remembers it, and closes.
+    previewCancelled = 0;
+    now += 200;
+    click(slow, "src/a.rs");
+    assert.equal(previewCancelled, 1, "opening cancels the pending preview timer");
+    assert.equal(log[0][0], "run");
+    assert.equal(log[0][1], "terminal.open");
+    assert.deepEqual(log[0][2].argv.slice(-2), ["nvim", "/repo/src/a.rs"]);
+    assert.ok(log.some(([kind]) => kind === "close"), "double click closes the dialog");
+    assert.deepEqual(slow.recentPaths(), ["src/a.rs"]);
+
+    // Double click in Content mode opens the file at its matched line and column.
+    const grepView = makeClickable({
+      mode: "grep",
+      results: [
+        { key: "src/a.rs:3:1", path: "src/a.rs", line: 3, column: 1, text: "alpha" },
+        { key: "src/b.rs:12:5", path: "src/b.rs", line: 12, column: 5, text: "beta" },
+      ],
+    });
+    log.length = 0;
+    now += 1000;
+    click(grepView, "src/b.rs:12:5");
+    assert.equal(grepView.selected, 1);
+    assert.deepEqual(log, []);
+    now += 200;
+    click(grepView, "src/b.rs:12:5");
+    assert.equal(log[0][1], "terminal.open");
+    assert.deepEqual(log[0][2].argv.slice(-3), ["nvim", "+call cursor(12,5)", "/repo/src/b.rs"]);
+
+    // Rapid clicks on two different rows do not open either; a second click on the second row opens it.
+    const twoRows = makeClickable();
+    log.length = 0;
+    now += 1000;
+    click(twoRows, "src/a.rs");
+    now += 150;
+    click(twoRows, "src/b.rs");
+    assert.equal(twoRows.selected, 1);
+    assert.deepEqual(log, [], "clicking a different row must not open");
+    now += 150;
+    click(twoRows, "src/b.rs");
+    assert.deepEqual(log[0][2].argv.slice(-2), ["nvim", "/repo/src/b.rs"]);
+
+    // Intervening actions reset lastClick so the next click on the same row does not open.
+    for (const intervene of [
+      (v) => v.move(1, clickCx),
+      (v) => v.show(v.results, null, clickCx),
+      (v) => v.selectEditor("zed", clickCx),
+      (v) => v.queueSearch(clickCx),
+      (v) => v.flip("matchCase", clickCx),
+      (v) => v.setMatching("exact", clickCx),
+    ]) {
+      const v = makeClickable();
+      log.length = 0;
+      now += 1000;
+      click(v, "src/a.rs");
+      now += 100;
+      intervene(v);
+      now += 100;
+      click(v, "src/a.rs");
+      assert.deepEqual(log, [], "intervening action must clear the pending click");
+    }
+
+    // Switching mode clears lastClick.
+    const modeView = makeClickable();
+    now += 1000;
+    click(modeView, "src/a.rs");
+    assert.ok(modeView.lastClick);
+    modeView.setMode("grep", clickCx);
+    assert.equal(modeView.lastClick, null);
+
+    // Without an editor, double click is a safe no-op and keeps the pending preview timer alive.
+    const noEditor = makeClickable({ editors: [], editor: null });
+    log.length = 0;
+    previewCancelled = 0;
+    now += 1000;
+    click(noEditor, "src/a.rs");
+    now += 150;
+    click(noEditor, "src/a.rs");
+    assert.deepEqual(log, []);
+    assert.equal(previewCancelled, 0, "no-op double click must not cancel the preview");
+
+    // Clicking a stale key no longer in results is ignored.
+    const stale = makeClickable();
+    log.length = 0;
+    now += 1000;
+    click(stale, "gone.rs");
+    assert.deepEqual(log, []);
+    assert.equal(stale.selected, 0);
+  } finally {
+    Date.now = realNow;
+  }
 }

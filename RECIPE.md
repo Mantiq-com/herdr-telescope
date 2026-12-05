@@ -66,9 +66,11 @@ A dialog of 90% of the window's width and 85% of its height, top to bottom:
   its place and 12 letters kept before the match. This applies to a row of the list
   and to the matching line of the preview, whose width is measured in code-font
   letters, about 0.6 of the font's size each.
-- An editor's radio control selects it without opening a file. Enter opens the
-  selected file in that editor. `ctrl-1` to `ctrl-8` open immediately in their
-  editor, which also becomes the selection. Both kinds of choice are remembered.
+- An editor's radio control selects it without opening a file. Enter or
+  double-clicking a result opens the selected file in that editor (at the matched
+  line in Content mode), while a single click only selects and previews it.
+  `ctrl-1` to `ctrl-8` open immediately in their editor, which also becomes the
+  selection. Both kinds of choice are remembered.
 - Only installed editors appear. Terminal editors are checked on the machine
   holding the files, in the login shell that starts them; Zed and VS Code are
   checked on this computer, in the environment used to run their commands.
@@ -201,6 +203,11 @@ A dialog of 90% of the window's width and 85% of its height, top to bottom:
   a raw `on_key_down` handler can see them.
 - `h_flex` centers its children, so the body needs `items_stretch` or the two
   halves collapse.
+- `herdr-app` refuses per-row click handlers inside `v_virtual_list`'s item
+  renderer, and `on_item_click` delivers only `(key, cx)` without a `ClickEvent`.
+  Double-clicking is therefore detected in `clickItem()` by matching two clicks on
+  the same key within 500 ms, clearing the pending click whenever selection, results,
+  mode, search options or editor selection change.
 
 ## Done when
 
@@ -218,8 +225,9 @@ A dialog of 90% of the window's width and 85% of its height, top to bottom:
   each one's preview.
 - Each editor opens a content match on its line, and a terminal editor's pane
   closes when the editor ends.
-- Choosing an editor's radio control keeps the dialog open, and Enter opens in
-  that editor. Each editor shortcut opens directly while Telescope has focus.
+- Choosing an editor's radio control keeps the dialog open, and Enter or
+  double-clicking a result opens in that editor (while a single click only selects
+  and previews it). Each editor shortcut opens directly while Telescope has focus.
 - With filetree in the side panel, `ctrl-r`, the **Reveal** button and opening a file
   each show the file there, also when filetree has never been shown. Without filetree
   the key does nothing, the button is gone, and files open as usual.
